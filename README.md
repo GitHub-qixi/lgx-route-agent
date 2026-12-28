@@ -15,7 +15,7 @@
 准备好 Python 3.11+、[uv](https://docs.astral.sh/uv/) 和 Go 1.26+。克隆本仓库后，在根目录执行以下命令。
 
 ```sh
-go install github.com/GitHub-qixi/lgx-route-mcp@v0.1.0
+go install github.com/GitHub-qixi/lgx-route-mcp@v0.2.0
 uv sync --frozen
 uv run lgx-route-agent "从南站到美术馆，避开台阶" --output walk.json
 ```
@@ -29,6 +29,18 @@ uv run lgx-route-agent --from station --to deck --step-free --json
 ```
 
 第三个例子没有无台阶路线，进程返回 `2`。程序不会用含台阶的路线替代用户要求。正常找到路线返回 `0`，输入错误或调用失败返回 `1`。
+
+## 同样是「公园」，从哪一岸出发？
+
+从柳堤公园到美术馆是 755 米，从滨江公园出发只需 680 米。单独输入“公园”会匹配两处。默认模式停下并列出候选，`-i` 允许在终端按序号或地点 ID 确认。
+
+```sh
+uv run lgx-route-agent "从公园到美术馆，避开台阶" -i
+uv run lgx-route-agent "从公园到美术馆，避开台阶" --choose willow --json
+uv run lgx-route-agent "公园到公园，避开台阶" --choose willow --choose park
+```
+
+脚本用 `--choose` 传入已确认的选择。只为有歧义的地名传值，顺序是起点、终点、途经点。[示例记录](examples/parks.json)保留初次查找和再次核对所选 ID 的结果。选择列表以外的地点会报错。交互提示写到标准错误流，方便单独处理 JSON。这两种确认方式用于离线模式。
 
 ## 规划过程
 
@@ -61,7 +73,7 @@ uv run mypy
 uv run python evals/run.py
 ```
 
-单元测试以[实际记录](examples/station.json)和模拟模型响应验证工具循环，无需密钥。[13 个回归案例](evals/walks.json)则复用一条真实 MCP 连接，检查别名、绕行、返程、零距离、断路、歧义和错误处理。
+单元测试以[实际记录](examples/station.json)和模拟模型响应验证工具循环，无需密钥。[18 个回归案例](evals/walks.json)复用一条真实 MCP 连接，检查中英文输入、别名、绕行、返程、零距离、断路、多次确认和错误处理。
 
 ## 许可
 

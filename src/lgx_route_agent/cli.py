@@ -13,7 +13,7 @@ from pydantic import ValidationError
 from .agent import Agent, describe, parse_trip
 from .model import plan_with_model
 from .transport import PlanningError, connect
-from .types import Intent, Trace
+from .types import Intent, Place, Trace
 
 
 def parser() -> argparse.ArgumentParser:
@@ -26,6 +26,17 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--via", help="途经点")
     p.add_argument("--step-free", action="store_true", help="选择无台阶路线")
     p.add_argument("--closed", action="append", default=[], help="封闭路段 ID，可重复")
+    answer = p.add_mutually_exclusive_group()
+    answer.add_argument(
+        "-i", "--interactive", action="store_true", help="在终端确认有歧义的地名"
+    )
+    answer.add_argument(
+        "--choose",
+        action="append",
+        default=[],
+        metavar="ID",
+        help="为有歧义的地名依次指定候选 ID，可重复（起点、终点、途经点）",
+    )
     p.add_argument(
         "--server",
         default=os.getenv("LGX_ROUTE_MCP", "lgx-route-mcp"),
@@ -38,15 +49,44 @@ def parser() -> argparse.ArgumentParser:
     return p
 
 
+def prompt_place(label: str, places: tuple[Place, ...]) -> str:
+    """Keep ordinary answers and JSON on stdout, and prompts on stderr."""
+    print(f"{label}对应多个地点。", file=sys.stderr)
+    for i, place in enumerate(places, 1):
+        print(f"  {i}. {place.name} ({place.id})", file=sys.stderr)
+    for _ in range(3):
+        print("请选择序号或 ID，回车取消。 ", file=sys.stderr, end="", flush=True)
+        value = sys.stdin.readline().strip()
+        if not value:
+            raise PlanningError("已取消路线规划。")
+        for i, place in enumerate(places, 1):
+            if value == str(i):
+                return place.id
+        if any(p.id == value for p in places):
+            return value
+        print("请输入列表中的序号或 ID。", file=sys.stderr)
+    raise PlanningError("未选中有效地点，已停止规划。")
+
+
 async def execute(args: argparse.Namespace) -> Trace:
     if args.query and (args.origin or args.destination or args.via):
         raise PlanningError("自然语言输入不能与 --from、--to、--via 混用。")
     if args.model and not args.query:
         raise PlanningError("--model 需要自然语言输入。")
+    if args.model and (args.interactive or args.choose):
+        raise PlanningError("交互选择和 --choose 仅适用于离线模式。")
     if not args.query and not (args.origin and args.destination):
         raise PlanningError("请提供一句路线请求，或同时使用 --from 和 --to。")
+    answers = list(args.choose)
+
+    def preselected(label: str, _: tuple[Place, ...]) -> str:
+        if not answers:
+            raise PlanningError(f"{label}也需要用 --choose 指定候选 ID。")
+        return str(answers.pop(0))
+
+    choose = prompt_place if args.interactive else preselected if answers else None
     async with connect(args.server, args.network) as tools:
-        agent = Agent(tools)
+        agent = Agent(tools, choose)
         if args.model:
             async with httpx.AsyncClient(trust_env=False, follow_redirects=False) as client:
                 return await plan_with_model(
@@ -58,7 +98,10 @@ async def execute(args: argparse.Namespace) -> Trace:
             else Intent(origin=args.origin, destination=args.destination, via=args.via)
         )
         intent.step_free = intent.step_free or args.step_free
-        return await agent.compare(intent, args.closed)
+        result = await agent.compare(intent, args.closed)
+        if answers:
+            raise PlanningError("存在多余的 --choose，请只为有歧义的地点传入候选 ID。")
+        return result
 
 
 def diagnostic(exc: BaseException) -> str:

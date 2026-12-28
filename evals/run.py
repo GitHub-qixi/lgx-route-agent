@@ -16,13 +16,21 @@ async def main() -> int:
     async with connect(os.getenv("LGX_ROUTE_MCP", "lgx-route-mcp")) as tools:
         for case in scenarios:
             try:
-                report = await Agent(tools).compare(parse_trip(case["query"]), case["closed"])
+                choices = list(case.get("choose", []))
+                agent = Agent(
+                    tools, (lambda *_, queue=choices: queue.pop(0)) if choices else None
+                )
+                report = await agent.compare(parse_trip(case["query"]), case["closed"])
                 Trace.model_validate_json(
                     report.model_dump_json(by_alias=True, exclude_none=True)
                 )
                 route = report.selected
                 actual = (route.meters, route.stairs) if route.found else (None, None)
-                ok = "error" not in case and actual == (case["meters"], case["stairs"])
+                ok = (
+                    not choices
+                    and "error" not in case
+                    and actual == (case["meters"], case["stairs"])
+                )
                 detail = str(actual)
             except PlanningError as exc:
                 detail = str(exc)

@@ -10,6 +10,11 @@
   {"query":"南站到南站，途经花园","closed":[],"meters":520,"stairs":0},
   {"query":"钟楼到花园","closed":[],"meters":330,"stairs":12},
   {"query":"从西市到公园","closed":[],"error":"多个地点"},
+  {"query":"从公园到美术馆，避开台阶","choose":["willow"],"closed":[],"meters":755,"stairs":0},
+  {"query":"从公园到美术馆，避开台阶","choose":["park"],"closed":[],"meters":680,"stairs":0},
+  {"query":"从公园到公园，避开台阶","choose":["willow","park"],"closed":[],"meters":1080,"stairs":0},
+  {"query":"公园到美术馆","choose":["museum"],"closed":[],"error":"候选地点"},
+  {"query":"From south station to art museum, step-free","closed":[],"meters":1440,"stairs":0},
   {"query":"从南站到不存在的路口","closed":[],"error":"没找到"},
   {"query":"从南站到美术馆，避开台阶","closed":["no-edge"],"error":"调用失败"}
 ]

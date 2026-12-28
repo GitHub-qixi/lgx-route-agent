@@ -1,12 +1,14 @@
 """Resolve ambiguous names, compare both policies, then verify before reporting."""
 
 import re
+from collections.abc import Callable
 
 from .transport import PlanningError, Tools
 from .types import (
     Intent,
     Lookup,
     Matches,
+    Place,
     Request,
     Route,
     RouteEvent,
@@ -48,11 +50,15 @@ def parse_trip(text: str) -> Intent:
     )
 
 
+ChoosePlace = Callable[[str, tuple[Place, ...]], str]
+
+
 class Agent:
     """One request per instance. Successful lookups are cached within the run only."""
 
-    def __init__(self, tools: Tools) -> None:
+    def __init__(self, tools: Tools, choose: ChoosePlace | None = None) -> None:
         self.tools = tools
+        self.choose = choose
         self.lookups: list[SearchEvent] = []
         self.cache: dict[str, Matches] = {}
 
@@ -70,20 +76,31 @@ class Agent:
             self.cache[result.places[0].id] = result
         return result
 
-    async def resolve(self, query: str) -> str:
+    async def resolve(self, query: str, role: str = "地点") -> str:
         matches = await self.lookup(query)
         if not matches.places:
             raise PlanningError(f"没找到「{query}」，请检查地名或输入地点 ID。")
         if len(matches.places) != 1:
+            if self.choose is not None:
+                chosen = self.choose(f"{role}「{query}」", tuple(matches.places))
+                candidate = next((p for p in matches.places if p.id == chosen), None)
+                if candidate is None:
+                    raise PlanningError(f"「{chosen}」不在{role}「{query}」的候选地点中。")
+                # Resolve the chosen ID again. Keep the original ambiguous search
+                # in the trace, and never let a callback inject an arbitrary ID.
+                confirmed = await self.lookup(chosen)
+                if confirmed.places != [candidate]:
+                    raise PlanningError(f"{role}候选地点已变化，请重新选择。")
+                return candidate.id
             candidates = "、".join(f"{p.name} ({p.id})" for p in matches.places[:6])
             raise PlanningError(f"「{query}」对应多个地点，请选择 {candidates}。")
         return matches.places[0].id
 
     async def compare(self, intent: Intent, closed: list[str]) -> Trace:
         req = Request(
-            origin=await self.resolve(intent.origin),
-            destination=await self.resolve(intent.destination),
-            via=await self.resolve(intent.via) if intent.via else None,
+            origin=await self.resolve(intent.origin, "起点"),
+            destination=await self.resolve(intent.destination, "终点"),
+            via=await self.resolve(intent.via, "途经点") if intent.via else None,
             closed=sorted(set(closed)),
             step_free=intent.step_free,
         )
