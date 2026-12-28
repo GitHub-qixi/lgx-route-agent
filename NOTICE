@@ -1,0 +1,6 @@
+lgx-route-agent
+Copyright 2026 qixi (GitHub-qixi)
+
+Original code is licensed under Apache-2.0.
+The CLI communicates with lgx-route-mcp using the official MCP Python SDK.
+Example paths and outputs are derived from the fictional Qichuan map in lgx-route-mcp.
