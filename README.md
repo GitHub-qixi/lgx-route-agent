@@ -12,10 +12,18 @@
 
 ## 跑一次
 
-准备好 Python 3.11+、[uv](https://docs.astral.sh/uv/) 和 Go 1.26+。克隆本仓库后，在根目录执行以下命令。
+准备好 Python 3.11+ 和 [uv](https://docs.astral.sh/uv/)。在 Windows x64 上，解压 [Go 服务便携包](https://github.com/GitHub-qixi/lgx-route-mcp/releases/tag/v0.2.1) 后，在该目录打开 PowerShell。下面的命令会输出一条[从柳堤公园到美术馆的路线](https://github-qixi.github.io/lgx-route-studio/#from=willow&to=museum&mode=free)，全程 755 米。
+
+```powershell
+$env:LGX_ROUTE_MCP = (Resolve-Path .\lgx-route-mcp.exe).Path
+$wheel = 'https://github.com/GitHub-qixi/lgx-route-agent/releases/download/v0.3.0/lgx_route_agent-0.3.0-py3-none-any.whl'
+uvx --from $wheel lgx-route-agent "公园到美术馆，避开台阶" --choose willow --map-link
+```
+
+也可用 Go 1.26+ 从源码安装。克隆本仓库后，在根目录执行以下命令。
 
 ```sh
-go install github.com/GitHub-qixi/lgx-route-mcp@v0.2.0
+go install github.com/GitHub-qixi/lgx-route-mcp@v0.2.1
 uv sync --frozen
 uv run lgx-route-agent "从南站到美术馆，避开台阶" --output walk.json
 ```

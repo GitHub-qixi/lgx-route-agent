@@ -6,10 +6,18 @@ A Python agent that resolves place names over MCP, compares two route policies a
 
 ## Quick start
 
-Install Go 1.26+, Python 3.11+ and [uv](https://docs.astral.sh/uv/). Run these commands from a clone of this repository.
+With Python 3.11+ and [uv](https://docs.astral.sh/uv/), you can try the published agent without cloning this repository. On Windows x64, extract the [Go server zip](https://github.com/GitHub-qixi/lgx-route-mcp/releases/tag/v0.2.1) and run the following commands in that folder. The result is a [755 m walk](https://github-qixi.github.io/lgx-route-studio/?lang=en#from=willow&to=museum&mode=free).
+
+```powershell
+$env:LGX_ROUTE_MCP = (Resolve-Path .\lgx-route-mcp.exe).Path
+$wheel = 'https://github.com/GitHub-qixi/lgx-route-agent/releases/download/v0.3.0/lgx_route_agent-0.3.0-py3-none-any.whl'
+uvx --from $wheel lgx-route-agent "Park to Museum, step-free" --choose willow --lang en --map-link
+```
+
+To run from source on any supported platform, install Go 1.26+ and run these commands from a clone of this repository.
 
 ```sh
-go install github.com/GitHub-qixi/lgx-route-mcp@v0.2.0
+go install github.com/GitHub-qixi/lgx-route-mcp@v0.2.1
 uv sync --frozen
 uv run lgx-route-agent "From south station to art museum, step-free" --lang en --output walk.json
 uv run lgx-route-agent --from station --to museum --closed sun-bridge --step-free --json
@@ -17,7 +25,7 @@ uv run lgx-route-agent --from station --to museum --closed sun-bridge --step-fre
 
 If the Go binary directory isn't on PATH, pass `--server` with the executable path or set `LGX_ROUTE_MCP`. The CLI supports a limited English and Chinese query grammar. Use `--lang en` for English reports, interactive prompts and map links. Help and most diagnostic messages are in Chinese. JSON output uses canonical IDs and numeric fields.
 
-The example city is fictional. The usual route crosses 36 steps. Avoiding stairs changes the distance from 1,140 m to 1,440 m. Closing the southern bridge adds another 25 m. These are test cases, not real navigation instructions.
+The example city is fictional. The usual route crosses 36 steps. Avoiding stairs changes the distance from 1,140 m to 1,440 m. Closing Sun Bridge adds another 25 m. These are test cases, not real navigation instructions.
 
 The CLI exits with `0` for a route, `2` if the selected policy is impossible, and `1` for planning or tool errors. Open **Trace** in the map, then **Import trace** to inspect a trace. Review place names and tool arguments before sharing it.
 
