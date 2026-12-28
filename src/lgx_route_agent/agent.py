@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Callable
+from urllib.parse import urlencode
 
 from .transport import PlanningError, Tools
 from .types import (
@@ -27,7 +28,15 @@ TRIP = re.compile(
 )
 
 
-def parse_trip(text: str) -> Intent:
+def question_name(name: str, *, qichuan: bool) -> str:
+    """Normalize spoken names only. An explicit ID of 'park' means River Park."""
+    if not qichuan:
+        return name.strip()
+    value = re.sub(r"^the\s+", "", name.strip(), flags=re.IGNORECASE)
+    return "公园" if value.casefold() == "park" else value
+
+
+def parse_trip(text: str, *, qichuan: bool = True) -> Intent:
     parts = [s.strip() for s in re.split(r"[,，。；;]", text.strip()) if s.strip()]
     match = TRIP.fullmatch(parts[0]) if parts else None
     if not match:
@@ -46,7 +55,10 @@ def parse_trip(text: str) -> Intent:
         else:
             raise PlanningError(f"无法确认「{part}」的含义。请把途经点和避开台阶用逗号分隔。")
     return Intent(
-        origin=match["origin"], destination=match["destination"], via=via, step_free=free
+        origin=question_name(match["origin"], qichuan=qichuan),
+        destination=question_name(match["destination"], qichuan=qichuan),
+        via=question_name(via, qichuan=qichuan) if via else None,
+        step_free=free,
     )
 
 
@@ -66,6 +78,9 @@ class Agent:
         args = Lookup(query=query)
         if args.query in self.cache:
             return self.cache[args.query]
+        # The shared trace format allows fourteen events, including two plans.
+        if len(self.lookups) >= 12:
+            raise PlanningError("地名查找已达上限，请简化路线。")
         raw = await self.tools.call("search_places", args.model_dump())
         result = Matches.model_validate(raw)
         if self.lookups and self.lookups[0].result.network != result.network:
@@ -124,10 +139,35 @@ class Agent:
         )
 
 
-def describe(trace: Trace) -> str:
+def map_link(trace: Trace, *, english: bool = False) -> str:
+    """Encode only resolved IDs and constraints. Never upload or open a link."""
+    if trace.network != "qichuan-v1":
+        raise PlanningError("只有栖川示例路网可以生成地图链接。")
+    q = trace.request
+    args = [
+        ("from", q.origin),
+        ("to", q.destination),
+        ("mode", "free" if q.step_free else "short"),
+    ]
+    if q.via:
+        args.append(("via", q.via))
+    args.extend(("closed", edge) for edge in sorted(q.closed))
+    lang = "?lang=en" if english else ""
+    return f"https://github-qixi.github.io/lgx-route-studio/{lang}#{urlencode(args)}"
+
+
+def place_label(place: Place, *, english: bool) -> str:
+    if english:
+        for alias in place.aliases:
+            if re.fullmatch(r"[a-zA-Z ]+", alias):
+                return alias.title()
+    return place.name
+
+
+def describe(trace: Trace, *, english: bool = False) -> str:
     selected = trace.selected
     places = {
-        p.id: p.name
+        p.id: place_label(p, english=english)
         for e in trace.events
         if isinstance(e, SearchEvent)
         for p in e.result.places
@@ -135,6 +175,21 @@ def describe(trace: Trace) -> str:
     start, end = places[trace.request.origin], places[trace.request.destination]
     waypoint = trace.request.via
     title = f"{start} → {places[waypoint]} → {end}" if waypoint else f"{start} → {end}"
+    if english:
+        if not selected.found:
+            if trace.routes.shortest.found:
+                return f"{title}. Every route uses stairs."
+            return f"{title}. No route with the current stop and closures."
+        unit = "step" if selected.stairs == 1 else "steps"
+        summary = f"{title}. {selected.meters:,} m, {selected.stairs} {unit}."
+        if not trace.routes.step_free.found:
+            return summary + " No step-free route is available."
+        short = trace.routes.shortest
+        extra = trace.routes.step_free.meters - short.meters
+        if not extra:
+            return summary + " The shortest route is already step-free."
+        unit = "step" if short.stairs == 1 else "steps"
+        return summary + f" Avoiding {short.stairs} {unit} adds {extra:,} m."
     if not selected.found:
         if trace.routes.shortest.found:
             return f"{title} 没有符合条件的无台阶路线。其余可达路线都有台阶。"

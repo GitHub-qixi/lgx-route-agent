@@ -30,6 +30,16 @@ uv run lgx-route-agent --from station --to deck --step-free --json
 
 第三个例子没有无台阶路线，进程返回 `2`。程序不会用含台阶的路线替代用户要求。正常找到路线返回 `0`，输入错误或调用失败返回 `1`。
 
+## 把这次规划带到地图上
+
+```sh
+uv run lgx-route-agent "Park to Museum, step-free" --choose willow --lang en --map-link
+```
+
+输出[一条英文地图链接](https://github-qixi.github.io/lgx-route-studio/?lang=en#from=willow&to=museum&mode=free)。`--map-link` 只打印已确认的地点 ID、路线偏好、封路条件和可选的语言标记，不发送请求给地图站点。打开链接时网页会重新算路。要核对原始调用，请用 `--output` 保存并导入 JSON。
+
+`--lang en` 会切换报告、交互选项和地图链接的语言，原始记录保持不变。自定义路网不生成公共地图链接。
+
 ## 同样是「公园」，从哪一岸出发？
 
 从柳堤公园到美术馆是 755 米，从滨江公园出发只需 680 米。单独输入“公园”会匹配两处。默认模式停下并列出候选，`-i` 允许在终端按序号或地点 ID 确认。
@@ -39,6 +49,8 @@ uv run lgx-route-agent "从公园到美术馆，避开台阶" -i
 uv run lgx-route-agent "从公园到美术馆，避开台阶" --choose willow --json
 uv run lgx-route-agent "公园到公园，避开台阶" --choose willow --choose park
 ```
+
+英文自由输入中的 `park` 和 `the park` 也会追问。结构化参数 `--from park` 直接指定滨江公园。自定义路网使用自己的地名，不套用栖川的公园规则。
 
 脚本用 `--choose` 传入已确认的选择。只为有歧义的地名传值，顺序是起点、终点、途经点。[示例记录](examples/parks.json)保留初次查找和再次核对所选 ID 的结果。选择列表以外的地点会报错。交互提示写到标准错误流，方便单独处理 JSON。这两种确认方式用于离线模式。
 
@@ -62,7 +74,7 @@ uv run lgx-route-agent "公园到公园，避开台阶" --choose willow --choose
 uv run lgx-route-agent "我推着婴儿车，想从火车站去市美术馆" --model YOUR_MODEL --step-free
 ```
 
-[模型循环](src/lgx_route_agent/model.py)只开放查找和路线比较，最多 6 轮、8 个模型工具请求。明确的 `--step-free` 和 `--closed` 约束由本地代码保留。涉及精确位置或封闭路段时，优先使用结构化参数。
+[模型循环](src/lgx_route_agent/model.py)只开放查找和路线比较，最多 6 轮、8 个模型工具请求。明确的 `--step-free` 和 `--closed` 约束由本地代码保留。每轮会先验证整批参数，避免先执行部分请求才发现后续工具无效。对能用本地句式解析的请求，Agent 会重新查找原文地名，核对模型提交的起点、终点和途经点。出现重名、擅自换点或增删途经点时，停止规划。超出本地句式的自由表达仍依赖模型理解，请核对返回的地点。
 
 ## 回归测试
 
@@ -71,9 +83,12 @@ uv run pytest -q
 uv run ruff check .
 uv run mypy
 uv run python evals/run.py
+uv run python evals/model_loop.py
 ```
 
-单元测试以[实际记录](examples/station.json)和模拟模型响应验证工具循环，无需密钥。[18 个回归案例](evals/walks.json)复用一条真实 MCP 连接，检查中英文输入、别名、绕行、返程、零距离、断路、多次确认和错误处理。
+单元测试以[实际记录](examples/station.json)和模拟模型响应验证工具循环，无需密钥。[24 个回归案例](evals/walks.json)复用一条真实 MCP 连接，检查中英文输入、别名、绕行、返程、零距离、断路、多次确认和错误处理。
+
+[模型工具循环的 7 个案例](evals/model_loop.py)用固定响应模拟模型，查地点和算路都通过真实 Go 服务完成。比如模型直接把 `Park` 猜成滨江公园，程序只发出一次地点查找，随后要求确认，算路调用数为零。这些案例验证程序的处理逻辑，无法衡量某款模型的理解准确率。
 
 ## 许可
 

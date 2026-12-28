@@ -104,7 +104,7 @@ class Trace(Wire):
     network: Identifier
     request: Request
     routes: Routes
-    events: list[SearchEvent | RouteEvent]
+    events: list[SearchEvent | RouteEvent] = Field(min_length=3, max_length=14)
 
     @property
     def selected(self) -> Route:

@@ -15,6 +15,12 @@
   {"query":"从公园到公园，避开台阶","choose":["willow","park"],"closed":[],"meters":1080,"stairs":0},
   {"query":"公园到美术馆","choose":["museum"],"closed":[],"error":"候选地点"},
   {"query":"From south station to art museum, step-free","closed":[],"meters":1440,"stairs":0},
+  {"query":"Park to Museum, step-free","closed":[],"error":"多个地点"},
+  {"query":"From the park to the museum, step-free","choose":["willow"],"closed":[],"meters":755,"stairs":0},
+  {"query":"Park to Museum, step-free","choose":["park"],"closed":[],"meters":680,"stairs":0},
+  {"query":"Park to Park, step-free","choose":["willow","park"],"closed":[],"meters":1080,"stairs":0},
+  {"query":"River Park to Art Museum, step-free","closed":[],"meters":680,"stairs":0},
+  {"query":"South Station to Art Museum, via the library, step-free","closed":[],"meters":1735,"stairs":0},
   {"query":"从南站到不存在的路口","closed":[],"error":"没找到"},
   {"query":"从南站到美术馆，避开台阶","closed":["no-edge"],"error":"调用失败"}
 ]

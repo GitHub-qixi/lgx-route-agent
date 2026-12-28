@@ -5,12 +5,13 @@ import asyncio
 import io
 import os
 import sys
+from importlib.metadata import version
 from pathlib import Path
 
 import httpx
 from pydantic import ValidationError
 
-from .agent import Agent, describe, parse_trip
+from .agent import Agent, describe, map_link, parse_trip, place_label
 from .model import plan_with_model
 from .transport import PlanningError, connect
 from .types import Intent, Place, Trace
@@ -18,7 +19,13 @@ from .types import Intent, Place, Trace
 
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        description="比较指定路网内的步行路线。默认使用虚构的栖川地图。"
+        prog="lgx-route-agent", description="比较指定路网内的步行路线。默认使用虚构的栖川地图。"
+    )
+    p.add_argument(
+        "--version", action="version", version="%(prog)s " + version("lgx-route-agent")
+    )
+    p.add_argument(
+        "--lang", choices=("zh", "en"), default="zh", help="报告、选择提示与地图链接的语言"
     )
     p.add_argument("query", nargs="?", help="例如「从南站到美术馆，避开台阶」")
     p.add_argument("--from", dest="origin", help="起点名称或 ID")
@@ -45,30 +52,54 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--network", help="传给服务的自定义路网 JSON 文件")
     p.add_argument("--model", help="明确启用兼容 Chat Completions 的模型及其工具调用")
     p.add_argument("--output", type=Path, help="把调用记录写入新文件")
-    p.add_argument("--json", action="store_true", help="只向标准输出写 JSON")
+    output = p.add_mutually_exclusive_group()
+    output.add_argument("--json", action="store_true", help="只向标准输出写 JSON")
+    output.add_argument(
+        "--map-link", action="store_true", help="只输出栖川地图链接，不打开或上传"
+    )
     return p
 
 
-def prompt_place(label: str, places: tuple[Place, ...]) -> str:
+def prompt_place(label: str, places: tuple[Place, ...], *, english: bool = False) -> str:
     """Keep ordinary answers and JSON on stdout, and prompts on stderr."""
-    print(f"{label}对应多个地点。", file=sys.stderr)
+    if english:
+        role, _, name = label.partition("「")
+        part = {"起点": "start", "终点": "destination", "途经点": "stop"}.get(role, "place")
+        term = name.removesuffix("」")
+        if term == "公园":
+            term = "park"
+        print(f"Which “{term}” is your {part}?", file=sys.stderr)
+    else:
+        print(f"{label}对应多个地点。", file=sys.stderr)
     for i, place in enumerate(places, 1):
-        print(f"  {i}. {place.name} ({place.id})", file=sys.stderr)
+        print(f"  {i}. {place_label(place, english=english)} ({place.id})", file=sys.stderr)
     for _ in range(3):
-        print("请选择序号或 ID，回车取消。 ", file=sys.stderr, end="", flush=True)
+        prompt = (
+            "Choose a number or ID. Enter cancels. "
+            if english
+            else "请选择序号或 ID，回车取消。 "
+        )
+        print(prompt, file=sys.stderr, end="", flush=True)
         value = sys.stdin.readline().strip()
         if not value:
-            raise PlanningError("已取消路线规划。")
+            raise PlanningError("Walk canceled." if english else "已取消路线规划。")
         for i, place in enumerate(places, 1):
             if value == str(i):
                 return place.id
         if any(p.id == value for p in places):
             return value
-        print("请输入列表中的序号或 ID。", file=sys.stderr)
-    raise PlanningError("未选中有效地点，已停止规划。")
+        print(
+            "Choose a listed number or ID." if english else "请输入列表中的序号或 ID。",
+            file=sys.stderr,
+        )
+    raise PlanningError(
+        "No valid choice. Walk canceled." if english else "未选中有效地点，已停止规划。"
+    )
 
 
 async def execute(args: argparse.Namespace) -> Trace:
+    if args.map_link and args.network is not None:
+        raise PlanningError("不能为自定义路网生成公开地图链接。")
     if args.query and (args.origin or args.destination or args.via):
         raise PlanningError("自然语言输入不能与 --from、--to、--via 混用。")
     if args.model and not args.query:
@@ -84,16 +115,25 @@ async def execute(args: argparse.Namespace) -> Trace:
             raise PlanningError(f"{label}也需要用 --choose 指定候选 ID。")
         return str(answers.pop(0))
 
-    choose = prompt_place if args.interactive else preselected if answers else None
+    def interactive(label: str, places: tuple[Place, ...]) -> str:
+        return prompt_place(label, places, english=args.lang == "en")
+
+    choose = interactive if args.interactive else preselected if answers else None
     async with connect(args.server, args.network) as tools:
         agent = Agent(tools, choose)
         if args.model:
             async with httpx.AsyncClient(trust_env=False, follow_redirects=False) as client:
                 return await plan_with_model(
-                    agent, args.query, args.model, args.closed, args.step_free, client
+                    agent,
+                    args.query,
+                    args.model,
+                    args.closed,
+                    args.step_free,
+                    client,
+                    qichuan=args.network is None,
                 )
         intent = (
-            parse_trip(args.query)
+            parse_trip(args.query, qichuan=args.network is None)
             if args.query
             else Intent(origin=args.origin, destination=args.destination, via=args.via)
         )
@@ -133,10 +173,17 @@ def main() -> int:
     try:
         result = asyncio.run(execute(args))
         data = result.model_dump_json(by_alias=True, exclude_none=True, indent=2)
+        english = args.lang == "en"
+        if args.map_link:
+            output = map_link(result, english=english)
+        elif args.json:
+            output = data
+        else:
+            output = describe(result, english=english)
         if args.output:
             with args.output.open("x", encoding="utf-8", newline="\n") as file:
                 file.write(data + "\n")
-        print(data if args.json else describe(result))
+        print(output)
         return 0 if result.selected.found else 2
     except KeyboardInterrupt:
         return 130

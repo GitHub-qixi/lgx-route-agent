@@ -1,11 +1,16 @@
 [project]
 name = "lgx-route-agent"
-version = "0.2.0"
+version = "0.3.0"
 description = "A local-first tool-using agent for comparing walking routes over MCP"
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.11"
 dependencies = ["mcp>=1.26,<2", "pydantic>=2.12,<3", "httpx>=0.28,<1"]
+
+[project.urls]
+Repository = "https://github.com/GitHub-qixi/lgx-route-agent"
+Documentation = "https://github.com/GitHub-qixi/lgx-route-agent/blob/main/README.en.md"
+Demo = "https://github-qixi.github.io/lgx-route-studio/#ask"
 
 [project.scripts]
 lgx-route-agent = "lgx_route_agent.cli:main"
