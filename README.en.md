@@ -1,31 +1,35 @@
 # lgx-route-agent
 
-A Python agent that resolves place names over MCP, compares two route policies and checks the results before reporting distances. The default parser works offline. The optional model loop is explicit.
+“Park to Museum, step-free.” Which park? The Python agent asks before routing. Willow Park is a 755 m walk from the museum. River Park is 680 m away. The sample city is fictional.
 
-[View the map](https://github-qixi.github.io/lgx-route-studio/?lang=en) · [Example trace](examples/station.json) · [中文](README.md)
+**[Replay five MCP calls](https://github-qixi.github.io/lgx-route-studio/?lang=en#trace)** · [Pick a park](https://github-qixi.github.io/lgx-route-studio/?lang=en#ask) · [Trace JSON](examples/parks.json) · [中文](README.md)
 
-## Quick start
+## Follow the tool calls
 
-With Python 3.11+ and [uv](https://docs.astral.sh/uv/), you can try the published agent without cloning this repository. On Windows x64, extract the [Go server zip](https://github.com/GitHub-qixi/lgx-route-mcp/releases/tag/v0.2.1) and run the following commands in that folder. The result is a [755 m walk](https://github-qixi.github.io/lgx-route-studio/?lang=en#from=willow&to=museum&mode=free).
+In a clone of this repository, use Python 3.11+, [uv](https://docs.astral.sh/uv/) and Go 1.26+. Put the Go binary directory on PATH. After setup, the default parser runs offline without a model key.
+
+```sh
+go install github.com/GitHub-qixi/lgx-route-mcp@v0.3.0
+uv sync --frozen
+uv run lgx-route-agent "Park to Museum, step-free" --choose willow --lang en --trace
+```
+
+The trace lists three lookups and two route queries. It goes to stderr so `--json` or `--map-link` still writes only the requested result to stdout. The recorded query may include Chinese search terms even in English mode.
+
+<details>
+<summary>Run on Windows without compiling Go</summary>
+
+With Python 3.11+ and [uv](https://docs.astral.sh/uv/), you can try the published agent without cloning this repository. On Windows x64, extract the [Go server zip](https://github.com/GitHub-qixi/lgx-route-mcp/releases/tag/v0.3.0) and run the following commands in that folder. The result is a [755 m walk](https://github-qixi.github.io/lgx-route-studio/?lang=en#from=willow&to=museum&mode=free).
 
 ```powershell
 $env:LGX_ROUTE_MCP = (Resolve-Path .\lgx-route-mcp.exe).Path
-$wheel = 'https://github.com/GitHub-qixi/lgx-route-agent/releases/download/v0.3.0/lgx_route_agent-0.3.0-py3-none-any.whl'
+$wheel = 'https://github.com/GitHub-qixi/lgx-route-agent/releases/download/v0.4.0/lgx_route_agent-0.4.0-py3-none-any.whl'
 uvx --from $wheel lgx-route-agent "Park to Museum, step-free" --choose willow --lang en --map-link
 ```
 
-To run from source on any supported platform, install Go 1.26+ and run these commands from a clone of this repository.
-
-```sh
-go install github.com/GitHub-qixi/lgx-route-mcp@v0.2.1
-uv sync --frozen
-uv run lgx-route-agent "From south station to art museum, step-free" --lang en --output walk.json
-uv run lgx-route-agent --from station --to museum --closed sun-bridge --step-free --json
-```
+</details>
 
 If the Go binary directory isn't on PATH, pass `--server` with the executable path or set `LGX_ROUTE_MCP`. The CLI supports a limited English and Chinese query grammar. Use `--lang en` for English reports, interactive prompts and map links. Help and most diagnostic messages are in Chinese. JSON output uses canonical IDs and numeric fields.
-
-The example city is fictional. The usual route crosses 36 steps. Avoiding stairs changes the distance from 1,140 m to 1,440 m. Closing Sun Bridge adds another 25 m. These are test cases, not real navigation instructions.
 
 The CLI exits with `0` for a route, `2` if the selected policy is impossible, and `1` for planning or tool errors. Open **Trace** in the map, then **Import trace** to inspect a trace. Review place names and tool arguments before sharing it.
 

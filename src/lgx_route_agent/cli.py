@@ -14,7 +14,7 @@ from pydantic import ValidationError
 from .agent import Agent, describe, map_link, parse_trip, place_label
 from .model import plan_with_model
 from .transport import PlanningError, connect
-from .types import Intent, Place, Trace
+from .types import Intent, Place, SearchEvent, Trace
 
 
 def parser() -> argparse.ArgumentParser:
@@ -52,6 +52,9 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--network", help="传给服务的自定义路网 JSON 文件")
     p.add_argument("--model", help="明确启用兼容 Chat Completions 的模型及其工具调用")
     p.add_argument("--output", type=Path, help="把调用记录写入新文件")
+    p.add_argument(
+        "--trace", action="store_true", help="在标准错误流逐行列出已完成的 MCP 调用，含查询地名"
+    )
     output = p.add_mutually_exclusive_group()
     output.add_argument("--json", action="store_true", help="只向标准输出写 JSON")
     output.add_argument(
@@ -144,6 +147,40 @@ async def execute(args: argparse.Namespace) -> Trace:
         return result
 
 
+def trace_lines(trace: Trace, *, english: bool = False) -> list[str]:
+    """Show the recorded tool calls without changing or repeating them."""
+    lines: list[str] = []
+    for step, event in enumerate(trace.events, 1):
+        if isinstance(event, SearchEvent):
+            title = event.arguments.query
+            matches = event.result.places
+            values = [place_label(p, english=english) for p in matches[:3]]
+            if len(matches) > len(values):
+                values.append(f"… (+{len(matches) - len(values)})")
+            result = (", " if english else "、").join(values)
+            if not result:
+                result = "no match" if english else "未匹配"
+        else:
+            free = event.arguments.step_free
+            title = (
+                ("step-free" if free else "shortest")
+                if english
+                else ("避开台阶" if free else "最短路线")
+            )
+            route = event.result
+            if not route.found:
+                result = "unreachable" if english else "不可达"
+            elif english:
+                unit = "step" if route.stairs == 1 else "steps"
+                result = f"{route.meters:,} m · {route.stairs} {unit}"
+            else:
+                result = f"{route.meters:,} 米 · {route.stairs} 级台阶"
+        # 自定义路网中的控制字符不能向终端插入额外的调用行。
+        line = f"{step:>2}  {event.name:<13}  {title} → {result}"
+        lines.append("".join(c if c.isprintable() else " " for c in line))
+    return lines
+
+
 def diagnostic(exc: BaseException) -> str:
     if isinstance(exc, BaseExceptionGroup):
         return diagnostic(exc.exceptions[0])
@@ -183,6 +220,8 @@ def main() -> int:
         if args.output:
             with args.output.open("x", encoding="utf-8", newline="\n") as file:
                 file.write(data + "\n")
+        if args.trace:
+            print("\n".join(trace_lines(result, english=english)), file=sys.stderr)
         print(output)
         return 0 if result.selected.found else 2
     except KeyboardInterrupt:
